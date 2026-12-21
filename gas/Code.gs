@@ -184,7 +184,7 @@ function doPost(e) {
     }
     sheet.getRange(2, END_COL, sheet.getMaxRows() - 1, 1).setNumberFormat('yyyy-mm-dd');
 
-    return output_({ result: "success", count: rows.length, backup: backupName });
+    return output_({ result: "success", count: tasks.length, backup: backupName });
   } catch (err) {
     return output_({ error: err.message });
   } finally {
