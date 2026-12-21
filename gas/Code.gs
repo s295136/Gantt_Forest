@@ -6,9 +6,10 @@
 // 舊密鑰 "1234567890" 已經外流，請務必更換。
 var SHEET_NAME = '工作表1';   // 固定讀寫這個分頁，不用 getActiveSheet()
 var HEADERS = ["ID", "任務名稱", "負責人", "開始日期", "工期(天)", "結束日期", "進度%", "前置任務", "父任務ID", "備註", "顏色", "是否里程碑"];
-var END_COL = 6; // F 欄「結束日期」由公式自動計算，程式不寫入值
+var END_COL = 6; // F 欄「結束日期」：網頁寫入時保留原內容（公式或手動輸入），不覆蓋
 // 子任務：工期 0 或 1 天 → 結束日 = 開始日；其餘 = 開始日 + 工期 - 1
 // 父任務（I 欄以「無」開頭）：取到下一個父任務之前，所有子任務結束日的最大值
+// 如需改用自動計算，可把下面這條公式貼到 F1
 var END_FORMULA = '={"結束日期"; LET(d, D2:D, e, E2:E, p, I2:I, isP, LEFT(p, 1)="無", ' +
   'own, IF(d="", "", IF(e<=1, d, d+e-1)), ' +
   'grp, SCAN(0, p, LAMBDA(a, v, IF(LEFT(v, 1)="無", a+1, a))), ' +
@@ -153,6 +154,14 @@ function doPost(e) {
       ]);
     });
 
+    // 保留 F 欄（結束日期）現有內容：F1 是公式就原樣放回；是手動輸入就依 ID 放回原值
+    var lastRow = Math.max(sheet.getLastRow(), 1);
+    var keepFormula = sheet.getRange(1, END_COL).getFormula();
+    var oldIds = sheet.getRange(1, 1, lastRow, 1).getValues();
+    var oldEnd = sheet.getRange(1, END_COL, lastRow, 1).getValues();
+    var endById = {};
+    for (var r = 1; r < lastRow; r++) endById[String(oldIds[r][0])] = oldEnd[r][0];
+
     sheet.clearContents();
     sheet.getRange(1, 1, 1, END_COL - 1).setValues([HEADERS.slice(0, END_COL - 1)]);
     sheet.getRange(1, END_COL + 1, 1, HEADERS.length - END_COL).setValues([HEADERS.slice(END_COL)]);
@@ -162,7 +171,17 @@ function doPost(e) {
       sheet.getRange(2, 4, left.length, 1).setNumberFormat('yyyy-mm-dd');
       sheet.getRange(2, END_COL + 1, left.length, 1).setNumberFormat('0%');
     }
-    sheet.getRange(1, END_COL).setFormula(END_FORMULA);
+    if (keepFormula) {
+      sheet.getRange(1, END_COL).setFormula(keepFormula);
+    } else {
+      sheet.getRange(1, END_COL).setValue('結束日期');
+      if (tasks.length) {
+        sheet.getRange(2, END_COL, tasks.length, 1).setValues(tasks.map(function (t) {
+          var v = endById[String(t.id)];
+          return [v === undefined ? '' : v];
+        }));
+      }
+    }
     sheet.getRange(2, END_COL, sheet.getMaxRows() - 1, 1).setNumberFormat('yyyy-mm-dd');
 
     return output_({ result: "success", count: rows.length, backup: backupName });
