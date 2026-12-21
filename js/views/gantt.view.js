@@ -82,13 +82,22 @@ export class GanttView {
             const widthPx = Math.max(12, (t.duration || 0) * cellWidth);
             const progressVal = Math.round(parseFloat(t.progress) || 0);
 
-            if (t.isMilestone || t.duration === 0) {
+            // 只有勾選「里程碑」才畫菱形；工期空白/0 的一般任務畫成虛線「待排程」條
+            if (t.isMilestone) {
                 const diamond = document.createElement('div');
                 diamond.className = 'absolute transform rotate-45 bg-amber-500 border-2 border-amber-600 w-4 h-4 shadow cursor-pointer transition-transform hover:scale-125 z-20';
                 diamond.style.left = `${leftPx + (cellWidth / 2) - 8}px`;
                 diamond.title = `${t.name} (里程碑: ${t.start})`;
                 diamond.onclick = () => this.onOpenEditModal(t.id);
                 row.appendChild(diamond);
+            } else if (!t.duration) {
+                const ghost = document.createElement('div');
+                ghost.className = 'absolute h-6 rounded-md border-2 border-dashed border-slate-400 bg-white/70 text-slate-500 text-[10px] flex items-center px-2 whitespace-nowrap cursor-pointer z-10';
+                ghost.style.left = `${leftPx}px`;
+                ghost.style.minWidth = `${cellWidth}px`;
+                ghost.textContent = `${t.name}（工期未填）`;
+                ghost.onclick = () => this.onOpenEditModal(t.id);
+                row.appendChild(ghost);
             } else {
                 const bar = document.createElement('div');
                 const isParent = t.parentId === null;
@@ -125,7 +134,7 @@ export class GanttView {
         this.svgLayer.innerHTML = '<defs><marker id="arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b" /></marker></defs>';
         tasks.forEach((t, targetIdx) => {
             if (!t.predecessor) return;
-            const predIds = String(t.predecessor).split(',').map(s => parseInt(s.trim()));
+            const predIds = String(t.predecessor).split(/[,，、\s]+/).map(s => parseInt(s, 10)).filter(n => !isNaN(n));
             predIds.forEach(predId => {
                 const predTask = tasks.find(p => p.id === predId);
                 if (!predTask) return;

@@ -1,5 +1,5 @@
 import { formatDateISO, addDays, parseDate } from '../utils/date.js';
-import { parseRawProgress } from '../utils/helper.js';
+import { parsePercentInput, parseDuration, escapeHtml } from '../utils/helper.js';
 
 export class TableView {
     constructor(container, handlers) {
@@ -11,7 +11,7 @@ export class TableView {
         this.container.innerHTML = '';
         tasks.forEach(t => {
             const isParent = t.parentId === null;
-            const endDateStr = formatDateISO(addDays(parseDate(t.start), (t.duration || 1) - 1));
+            const endDateStr = formatDateISO(addDays(parseDate(t.start), Math.max(1, t.duration || 1) - 1));
             const progressVal = Math.round(parseFloat(t.progress) || 0);
 
             const row = document.createElement('div');
@@ -26,9 +26,9 @@ export class TableView {
                             <i class="fa-solid fa-chevron-${t.expanded ? 'down' : 'right'}"></i>
                         </button>
                     ` : '<span class="w-4 shrink-0"></span>'}
-                    <span class="truncate cursor-pointer hover:text-brand-600 font-medium btn-locate-task" data-id="${t.id}">${t.name}</span>
+                    <span class="truncate cursor-pointer hover:text-brand-600 font-medium btn-locate-task" data-id="${t.id}" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</span>
                 </div>
-                <div class="w-20 px-1 border-r border-slate-200 text-center truncate text-slate-600">${t.owner || '-'}</div>
+                <div class="w-20 px-1 border-r border-slate-200 text-center truncate text-slate-600">${escapeHtml(t.owner || '-')}</div>
                 <div class="w-24 px-1 border-r border-slate-200 text-center">
                     <input type="date" value="${t.start}" data-field="start" data-id="${t.id}" class="tbl-input w-full text-center bg-transparent focus:bg-white border-0 focus:ring-1 focus:ring-brand-500 rounded text-xs px-0 py-0.5">
                 </div>
@@ -58,9 +58,9 @@ export class TableView {
                 const id = parseInt(e.target.dataset.id);
                 const field = e.target.dataset.field;
                 let val = e.target.value;
-                if (field === 'duration' || field === 'progress') {
-                    val = parseRawProgress(val);
-                }
+                // 原本工期也走 parseRawProgress：輸入 1 天會變 100 天，且上限被卡在 100
+                if (field === 'duration') val = parseDuration(val);
+                else if (field === 'progress') val = parsePercentInput(val);
                 this.handlers.onUpdateField(id, field, val);
             };
         });
