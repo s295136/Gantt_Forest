@@ -1,5 +1,5 @@
 import { formatDateISO, parseDate, addDays, diffDays } from './utils/date.js';
-import { parseRawProgress } from './utils/helper.js';
+import { parseRawProgress, parsePercentInput, parseDuration } from './utils/helper.js';
 import { showToast } from './utils/toast.js';
 import { StorageService } from './services/storage.service.js';
 import { ApiService } from './services/api.service.js';
@@ -179,13 +179,15 @@ class GanttApp {
     }
 
     async fetchFromGoogleSheet(isInitial = false) {
-        const gasUrl = this.dom.inputGasUrl ? this.dom.inputGasUrl.value.trim() : this.gasWebappUrl;
+        // 原本讀 HTML 輸入框的預設值，會忽略 localStorage 中儲存的網址
+        const gasUrl = this.gasWebappUrl;
         try {
             const resData = await ApiService.fetchFromGoogleSheet(gasUrl);
             if (Array.isArray(resData) && resData.length > 0) {
                 this.tasks = resData.map(t => ({
                     ...t,
                     start: formatDateISO(parseDate(t.start)),
+                    duration: parseDuration(t.duration),
                     progress: parseRawProgress(t.progress)
                 }));
                 this.userCustomDates = false;
@@ -202,15 +204,19 @@ class GanttApp {
     }
 
     async pushToGoogleSheet(token) {
-        const gasUrl = this.dom.inputGasUrl.value.trim() || this.gasWebappUrl;
+        const gasUrl = this.gasWebappUrl;
+        const confirmBtn = document.getElementById('btn-auth-confirm');
+        confirmBtn.disabled = true;
         try {
             showToast("正在寫入/同步至 Google Sheet...", "info");
-            await ApiService.pushToGoogleSheet(gasUrl, token, this.tasks);
-            showToast("已成功將甘特圖任務寫入同步至 Google Sheet！");
+            const result = await ApiService.pushToGoogleSheet(gasUrl, token, this.tasks);
+            showToast(`已寫入 ${result.count} 筆任務至 Google Sheet！`);
             this.dom.authModal.classList.add('hidden');
             this.dom.gsheetModal.classList.add('hidden');
         } catch (err) {
             showToast("寫入失敗：" + err.message, "error");
+        } finally {
+            confirmBtn.disabled = false;
         }
     }
 
@@ -223,6 +229,7 @@ class GanttApp {
         document.getElementById('modal-task-duration').value = isMilestone ? 0 : 5;
         document.getElementById('modal-task-progress').value = 0;
         document.getElementById('modal-task-predecessor').value = '';
+        document.getElementById('modal-task-color').value = isMilestone ? 'amber' : 'blue';
         document.getElementById('modal-task-remark').value = '';
         document.getElementById('modal-task-is-milestone').checked = isMilestone;
         document.getElementById('modal-delete-btn').classList.add('hidden');
@@ -272,14 +279,13 @@ class GanttApp {
             name: document.getElementById('modal-task-name').value,
             owner: document.getElementById('modal-task-owner').value,
             start: document.getElementById('modal-task-start').value,
-            duration: parseInt(document.getElementById('modal-task-duration').value) || 0,
-            progress: parseRawProgress(document.getElementById('modal-task-progress').value),
+            duration: parseDuration(document.getElementById('modal-task-duration').value),
+            progress: parsePercentInput(document.getElementById('modal-task-progress').value),
             predecessor: document.getElementById('modal-task-predecessor').value,
             color: document.getElementById('modal-task-color').value,
             remark: document.getElementById('modal-task-remark').value,
             isMilestone: document.getElementById('modal-task-is-milestone').checked,
-            parentId: parentVal ? parseInt(parentVal) : null,
-            expanded: true
+            parentId: parentVal ? parseInt(parentVal) : null
         };
 
         if (idVal) {
@@ -291,7 +297,7 @@ class GanttApp {
             }
         } else {
             const newId = this.tasks.length ? Math.max(...this.tasks.map(t => t.id)) + 1 : 1;
-            this.tasks.push({ id: newId, ...taskData });
+            this.tasks.push({ id: newId, ...taskData, expanded: true });
             showToast(`已新增任務: ${taskData.name}`);
         }
 
@@ -413,6 +419,7 @@ class GanttApp {
                     if (Array.isArray(imported)) {
                         this.tasks = imported.map(t => ({
                             ...t,
+                            duration: parseDuration(t.duration),
                             progress: parseRawProgress(t.progress)
                         }));
                         this.render();
@@ -423,9 +430,11 @@ class GanttApp {
                 }
             };
             reader.readAsText(file);
+            e.target.value = ''; // 允許重複匯入同一個檔案
         };
 
         document.getElementById('btn-reset-demo').onclick = () => {
+            if (!confirm('確定要清空畫面上的所有任務？（不會影響 Google Sheet，除非之後按下寫入）')) return;
             this.tasks = [];
             this.render();
             showToast("已清空列表");
@@ -475,7 +484,8 @@ class GanttApp {
 
         document.getElementById('modal-delete-btn').onclick = () => {
             const id = parseInt(document.getElementById('modal-task-id').value);
-            if (id) {
+            const hasChildren = this.tasks.some(t => t.parentId === id);
+            if (id && confirm(hasChildren ? '此任務底下的子任務也會一併刪除，確定嗎？' : '確定刪除此任務？')) {
                 this.deleteTask(id);
                 this.dom.modal.classList.add('hidden');
             }
